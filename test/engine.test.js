@@ -9,7 +9,7 @@ import { parse, repr, ParseError } from '../public/engine/parse.js';
 import { evaluate } from '../public/engine/evaluate.js';
 import { constantValue } from '../public/engine/sample.js';
 import { summarize, pathMedians, searchLeft } from '../public/engine/stats.js';
-import { buildHistogram, histogramText } from '../public/engine/histogram.js';
+import { buildHistogram, histogramText, histogramRowAriaLabel, medianLabelsText } from '../public/engine/histogram.js';
 import { formatClock, formatDuration, formatterFor, pyFixed } from '../public/engine/format.js';
 import { cliText } from '../public/engine/report.js';
 
@@ -210,4 +210,81 @@ test('constant results', () => {
 test('pathMedians groups by path and sorts by median', () => {
     const pm = pathMedians(Float64Array.from([5, 1, 6, 2, 7]), Int32Array.from([1, 0, 1, 0, 1]));
     assert.deepEqual(pm, [[1.5, 0.4], [6, 0.6]]);
+});
+
+test('labels attach to the item before or after them', () => {
+    const label = (s) => parse(s).ast.label;
+    assert.equal(label('2h~5h "updating widget type"'), 'updating widget type');
+    assert.equal(label('"updating widget type" 2h~5h'), 'updating widget type');
+    assert.equal(label('( 1 + 2 ) "  total  "'), 'total');
+    assert.equal(label('1 + 2 "x"'), undefined);
+    assert.equal(parse('1 + 2 "x"').ast.right.label, 'x');
+    assert.equal(parse('2h~5h "a" + 1h').canonical, '2h~5h+1h');
+});
+
+test('anything unclear about a label is an error at the right spot', () => {
+    const at = (s) => {
+        try {
+            parse(s);
+        } catch (e) {
+            assert.ok(e instanceof ParseError, s);
+            return e.pos;
+        }
+        assert.fail(`${s} should not parse`);
+    };
+    assert.equal(at('1 ~~ "x" 2'), 5);
+    assert.equal(at('1 "a" ~~ 2'), 6);
+    assert.equal(at('"a" 1 "b"'), 6);
+    assert.equal(at('(1 "a") "b"'), 8);
+    assert.equal(at('1 ""'), 2);
+    assert.equal(at('1 "open'), 7);
+    assert.equal(at('1 "a\\"b"'), 4);
+    assert.equal(at("1 'a'"), 2);
+});
+
+test('labels do not change the samples', () => {
+    const a = evaluate('10~20 + 5~~10', { samples: 1000 });
+    const b = evaluate('10~20 "first" + "second" 5~~10', { samples: 1000 });
+    assert.deepEqual(a.sorted, b.sorted);
+});
+
+test('branch labels name each path', () => {
+    const r = evaluate('(1~2 "fast" | 10~11) + (0 | 100 "far")', { samples: 4000 });
+    assert.deepEqual(
+        r.pathMedians.map((p) => p[2]),
+        ['fast', null, 'fast · far', 'far'],
+    );
+    assert.equal(evaluate('1~2 | 10~11', { samples: 1000 }).pathMedians[0][2], undefined);
+});
+
+test('nested branch labels handle skipped mixtures', () => {
+    const r = evaluate('1 "a" | (10 "b" | 20)', { samples: 2000 });
+    assert.deepEqual(
+        r.pathMedians.map((p) => p[2]),
+        ['a', 'b', null],
+    );
+});
+
+test('expanded histogram labels omit their median times', () => {
+    assert.equal(medianLabelsText({ medianLabels: ['first', null, 'second'] }), 'first, second');
+    assert.equal(medianLabelsText({ medianLabels: [null, ''] }), '');
+});
+
+test('histogram accessible names include labeled medians', () => {
+    const row = { kind: 'band', label: '8:00 AM', medians: [30], medianLabels: ['clear'] };
+    assert.equal(histogramRowAriaLabel(row, (v) => `${v}m`, '25%'), '8:00 AM: 25%, median 30m clear');
+    assert.equal(
+        histogramRowAriaLabel({ ...row, medianLabels: [null] }, (v) => `${v}m`, '25%'),
+        '8:00 AM: 25%, median 30m',
+    );
+    assert.equal(histogramRowAriaLabel({ ...row, medians: [] }, () => '', '25%'), '8:00 AM: 25%');
+});
+
+test('copy text shows branch labels only when the input has them', () => {
+    const opts = { perPath: true };
+    const text = cliText(evaluate('8:00 + 20m~~30m "clear" | 45m~~70m "jammed"', { samples: 2000 }), opts);
+    assert.match(text, /\n {2}Path medians:\n {4}\S+ \(50%\) {2}clear\n {4}\S+ \(50%\) {2}jammed\n/);
+    assert.match(text, /\(\d\d:\d\d jammed\)/);
+    const plain = cliText(evaluate('8:00 + 20m~~30m | 45m~~70m', { samples: 2000 }), opts);
+    assert.match(plain, /Path medians: {2}\S+ \(50%\), /);
 });

@@ -8,7 +8,8 @@ const MAX_SIZE = 30; // the CLI's widest bar, in characters
 
 // sorted: ascending samples. bands: null for auto, else the requested count.
 // medians: values to mark (the overall median, or one per '|' path).
-export function buildHistogram(sorted, { bands = null, collapseGaps = false, medians = [] } = {}) {
+// medianLabels: null, or a label (or null) for each of medians.
+export function buildHistogram(sorted, { bands = null, collapseGaps = false, medians = [], medianLabels = null } = {}) {
     const n = sorted.length;
     // 2nd-98th percentile, so outliers don't stretch the range.
     const lower = percentile(sorted, 2);
@@ -111,6 +112,7 @@ export function buildHistogram(sorted, { bands = null, collapseGaps = false, med
         // the in-range bands rather than overflowing.
         maxCount: Math.max(...counts, countAbove, countBelow),
         medians,
+        medianLabels,
         collapseGaps,
     };
 }
@@ -128,8 +130,9 @@ function* collapsedRuns(barLengths) {
 
 // Rows top (highest values) to bottom, as the CLI prints them:
 //   { kind: 'above' | 'band' | 'gap' | 'below', label, count, bar, medians,
-//     start, end }
+//     medianLabels, start, end }
 // bar is the CLI's character count (0-30); count/maxCount is the exact share.
+// medianLabels pairs a label (or null) with each of the row's medians.
 // fmt(value, seconds) formats values; seconds switch on for every label when
 // minute precision would repeat one.
 export function histogramRows(h, fmt) {
@@ -140,6 +143,13 @@ export function histogramRows(h, fmt) {
     if (useSeconds) labels = centres.map((v) => fmt(v, true));
 
     const bar = (count) => (h.maxCount > 0 ? Math.trunc((count / h.maxCount) * MAX_SIZE) : 0);
+    const marks = (inRow) => {
+        const idx = h.medians.flatMap((m, i) => (inRow(m) ? [i] : []));
+        return {
+            medians: idx.map((i) => h.medians[i]),
+            medianLabels: idx.map((i) => h.medianLabels?.[i] ?? null),
+        };
+    };
     // Medians can fall outside the banded range (e.g. a spike at the 98th percentile).
     const rows = [
         {
@@ -147,7 +157,7 @@ export function histogramRows(h, fmt) {
             label: 'above',
             count: h.countAbove,
             bar: bar(h.countAbove),
-            medians: h.medians.filter((m) => m >= h.upper),
+            ...marks((m) => m >= h.upper),
             start: h.upper,
             end: Infinity,
         },
@@ -162,7 +172,7 @@ export function histogramRows(h, fmt) {
             label: labels[i],
             count: h.counts[i],
             bar: bar(h.counts[i]),
-            medians: h.medians.filter((m) => start <= m && m < end),
+            ...marks((m) => start <= m && m < end),
             start,
             end,
         });
@@ -182,6 +192,7 @@ export function histogramRows(h, fmt) {
                 count: run.reduce((s, r) => s + r.count, 0),
                 bar: 0,
                 medians: run.flatMap((r) => r.medians),
+                medianLabels: run.flatMap((r) => r.medianLabels),
                 start: run.at(-1).start,
                 end: run[0].end,
             });
@@ -197,7 +208,7 @@ export function histogramRows(h, fmt) {
         label: 'below',
         count: h.countBelow,
         bar: bar(h.countBelow),
-        medians: h.medians.filter((m) => m < h.lower),
+        ...marks((m) => m < h.lower),
         start: -Infinity,
         end: h.lower,
     });
@@ -205,20 +216,36 @@ export function histogramRows(h, fmt) {
     return { rows, useSeconds, labelWidth: Math.max(10, ...labels.map((l) => l.length)) };
 }
 
-// The CLI's text histogram, character for character.
+// The CLI's text histogram, character for character (labels aside: the CLI
+// has none).
 export function histogramText(h, fmt) {
     const { rows, useSeconds, labelWidth } = histogramRows(h, fmt);
-    const fmtMedians = (ms) => ms.map((m) => fmt(m, useSeconds)).join(', ');
+    const fmtMedians = (r) => medianMarks(r, (m) => fmt(m, useSeconds));
     let out = '\nHistogram:\n';
     for (const r of rows) {
         const label = r.label.padStart(labelWidth);
         if (r.kind === 'gap') {
-            const trailing = r.medians.length ? ` (median ${fmtMedians(r.medians)})` : '';
+            const trailing = r.medians.length ? ` (median ${fmtMedians(r)})` : '';
             out += `${label} |${trailing}\n`;
         } else {
-            const trailing = r.medians.length ? ` (${fmtMedians(r.medians)})` : '';
+            const trailing = r.medians.length ? ` (${fmtMedians(r)})` : '';
             out += `${label} | ${'▒'.repeat(r.bar)}${trailing}\n`;
         }
     }
     return out;
+}
+
+// A row's medians as "9:12 AM jammed, 9:13 AM", each with its label if any.
+export function medianMarks(row, fmt) {
+    return row.medians.map((m, i) => [fmt(m), row.medianLabels[i]].filter(Boolean).join(' ')).join(', ');
+}
+
+export function histogramRowAriaLabel(row, fmt, share) {
+    const label = row.kind === 'gap' ? '⋯' : row.label;
+    const median = row.medians.length ? `, median ${medianMarks(row, fmt)}` : '';
+    return `${label}: ${share}${median}`;
+}
+
+export function medianLabelsText(row) {
+    return row.medianLabels?.filter(Boolean).join(', ') ?? '';
 }

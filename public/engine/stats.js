@@ -56,8 +56,10 @@ export function summarize(sorted) {
     };
 }
 
-// path_medians: [median, share] for each '|' path, sorted by median.
-export function pathMedians(samples, pathIds) {
+// path_medians: [median, share] for each '|' path, sorted by median. With
+// labels (one per path id, null for an unlabeled path), each entry gets the
+// path's label as a third element.
+export function pathMedians(samples, pathIds, labels = null) {
     // Path ids are dense (0, 1, 2, ... in order of first appearance).
     const counts = [];
     for (let i = 0; i < pathIds.length; i++) counts[pathIds[i]] = (counts[pathIds[i]] ?? 0) + 1;
@@ -65,6 +67,10 @@ export function pathMedians(samples, pathIds) {
     const fill = new Array(counts.length).fill(0);
     for (let i = 0; i < samples.length; i++) groups[pathIds[i]][fill[pathIds[i]]++] = samples[i];
     return groups
-        .map((g) => [median(g.sort()), g.length / samples.length])
+        .map((g, id) => {
+            const entry = [median(g.sort()), g.length / samples.length];
+            if (labels) entry.push(labels[id]);
+            return entry;
+        })
         .sort((x, y) => x[0] - y[0] || x[1] - y[1]);
 }

@@ -3,7 +3,7 @@
 // settings.
 
 import { LAYOUT, GLYPHS, applyKey } from './keypad.js';
-import { buildHistogram, histogramRows } from './engine/histogram.js';
+import { buildHistogram, histogramRows, histogramRowAriaLabel, medianLabelsText, medianMarks } from './engine/histogram.js';
 import { formatterFor } from './engine/format.js';
 import { searchLeft } from './engine/stats.js';
 import { cliText } from './engine/report.js';
@@ -246,8 +246,18 @@ function render() {
 
     const paths = result.pathMedians;
     const multi = paths && paths.length > 1;
+    const labeled = multi && paths.some((p) => p[2]);
     $('paths').hidden = !multi;
-    if (multi) {
+    $('paths').classList.toggle('labeled', Boolean(labeled));
+    if (labeled) {
+        // Labels can contain '·', so each path gets its own line.
+        $('paths').replaceChildren(
+            `${paths.length} paths:`,
+            ...paths.map(([m, share, label]) =>
+                el('span', { class: 'path' }, el('strong', {}, `≈${fmt(m)}`), ` (${pct(share)})`, label ? ` ${label}` : ''),
+            ),
+        );
+    } else if (multi) {
         $('paths').replaceChildren(
             `${paths.length} paths: `,
             ...paths.flatMap(([m, share], i) => [
@@ -258,11 +268,13 @@ function render() {
         );
     }
 
-    const medians = settings.perPath && multi ? paths.map(([m]) => m) : [result.median];
+    const perPath = settings.perPath && multi;
+    const medians = perPath ? paths.map(([m]) => m) : [result.median];
     const h = buildHistogram(result.sorted, {
         bands: settings.buckets,
         collapseGaps: settings.collapseGaps,
         medians,
+        medianLabels: perPath && labeled ? paths.map((p) => p[2]) : null,
     });
     const labelFmt = formatterFor(result.kind, { h12: settings.h12, label: true });
     const { rows, useSeconds, labelWidth } = histogramRows(h, labelFmt);
@@ -285,21 +297,30 @@ function renderHistogram(rows, labelWidth) {
             // Leave room for the median tag; never let a nonzero bar vanish
             // (except a collapsed gap, which has no bar, as in the CLI).
             const visible = r.count > 0 && r.kind !== 'gap';
-            fill.style.width = visible ? `max(2px, calc((100% - 4.5rem) * ${share.toFixed(5)}))` : '0';
+            fill.style.width = visible ? `max(2px, calc((100% - var(--mark-room)) * ${share.toFixed(5)}))` : '0';
             const mark = r.medians.length
-                ? el('span', { class: 'mark' }, `◂ ${r.kind === 'gap' ? 'median ' : ''}${r.medians.map(fmt).join(', ')}`)
+                ? el('span', { class: 'mark' }, `◂ ${r.kind === 'gap' ? 'median ' : ''}${medianMarks(r, fmt)}`)
                 : '';
             const cls = ['row', r.kind === 'band' ? '' : r.kind === 'gap' ? 'gap' : 'tail'];
             if (r.medians.length) cls.push('has-median');
             const label = r.kind === 'gap' ? '⋯' : r.label;
             return el(
                 'button',
-                { type: 'button', class: cls.join(' ').trim(), 'data-i': i, 'aria-label': `${label}: ${pct(r.count / h.n)}` },
+                {
+                    type: 'button',
+                    class: cls.join(' ').trim(),
+                    'data-i': i,
+                    'aria-label': histogramRowAriaLabel(r, fmt, pct(r.count / h.n)),
+                },
                 el('span', { class: 'lbl' }, label),
                 el('span', { class: 'track' }, fill, mark),
             );
         }),
     );
+    // Shrink the bars to fit the widest median tag, so labeled tags aren't cut off.
+    // A tag beyond half the width still ends in an ellipsis.
+    const widest = Math.max(0, ...[...hist.querySelectorAll('.mark')].map((m) => m.scrollWidth));
+    hist.style.setProperty('--mark-room', `min(max(4.5rem, ${widest + 12}px), 50%)`);
 }
 
 function renderSpark(h) {
@@ -362,6 +383,12 @@ $('hist').addEventListener('click', (e) => {
     row.after(rowDetail);
     rowDetail.classList.add('open');
     rowDetail.replaceChildren(...describeRow(Number(row.dataset.i)));
+    // A labeled median tag may be cut off to fit, so the detail repeats its label whole.
+    const { rows, fmt } = histState;
+    const r = rows[Number(row.dataset.i)];
+    if (r.medianLabels?.some(Boolean)) {
+        rowDetail.prepend(el('span', { class: 'full-mark' }, medianLabelsText(r)));
+    }
 });
 
 // ── keypad ──────────────────────────────────────────────────────────────────

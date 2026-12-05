@@ -4,7 +4,10 @@
 //   expr   = term (('+' | '-') term)*
 //   term   = factor (('*' | '/' | '^') factor)*      left-assoc, one level
 //   factor = atom ('|' atom)*                          '|' binds tightest
-//   atom   = '(' expr ')' | literal [distop literal]
+//   atom   = [label] ('(' expr ')' | literal [distop literal]) [label]
+//
+// Labels ("quoted text") are an extension the Python doesn't have. An atom
+// takes at most one label, before or after it. They never change the numbers.
 //
 // Times (17:30, 5:30pm) and durations (15m, 2h30m) become minutes; times are
 // minutes since midnight. Unlike the Python, whitespace separates tokens (it
@@ -46,6 +49,11 @@ export function tokenize(src) {
             pos++;
             continue;
         }
+        if (src[pos] === '"') {
+            tokens.push(labelToken(src, pos));
+            pos = tokens.at(-1).end;
+            continue;
+        }
         for (const [type, re] of LITERALS) {
             re.lastIndex = pos;
             const m = re.exec(src);
@@ -65,6 +73,19 @@ export function tokenize(src) {
         throw new ParseError(`Unexpected '${src[pos]}'`, pos, pos + 1);
     }
     return tokens;
+}
+
+// Backslashes are rejected so that escapes can be given a meaning later.
+function labelToken(src, pos) {
+    const close = src.indexOf('"', pos + 1);
+    // Unclosed is usually unfinished typing, so report it at the end.
+    if (close === -1) throw new ParseError("Missing closing '\"' for a label", src.length);
+    const raw = src.slice(pos + 1, close);
+    const slash = raw.indexOf('\\');
+    if (slash !== -1) throw new ParseError("Labels can't contain '\\'", pos + 1 + slash, pos + 2 + slash);
+    const text = raw.trim();
+    if (!text) throw new ParseError('Empty label', pos, close + 1);
+    return { type: 'label', text, pos, end: close + 1 };
 }
 
 // TimeValue.from_string: 24h, or 12h with am/pm. Returns minutes since midnight.
@@ -168,7 +189,15 @@ class Parser {
 
     describeNext() {
         const t = this.peek();
-        return t ? `'${t.text}'` : 'end of input';
+        if (!t) return 'end of input';
+        return t.type === 'label' ? `label "${t.text}"` : `'${t.text}'`;
+    }
+
+    label() {
+        const t = this.peek();
+        if (!t || t.type !== 'label') return null;
+        this.i++;
+        return t;
     }
 
     // parse_time_or_number, returning { value, kind }. A sign is only accepted
@@ -185,7 +214,7 @@ class Parser {
             }
         }
         const t = this.peek();
-        if (!t || t.type === 'op') {
+        if (!t || t.type === 'op' || t.type === 'label') {
             const where = after ? ` after '${after}'` : '';
             this.fail(`Expected a number, time or duration${where}, found ${this.describeNext()}`);
         }
@@ -195,7 +224,19 @@ class Parser {
         return { value: sign * Number(t.text), kind: N };
     }
 
+    // A label names the whole atom: a range, never one of its ends, and a
+    // bracketed expression as a whole.
     atom() {
+        const before = this.label();
+        const node = this.unlabeledAtom();
+        const label = before ?? this.label();
+        const extra = label && (node.label !== undefined ? label : this.label());
+        if (extra) throw new ParseError('Only one label per item', extra.pos, extra.end);
+        if (label) node.label = label.text;
+        return node;
+    }
+
+    unlabeledAtom() {
         if (this.isOp('(')) {
             const open = this.peek();
             this.i++;
@@ -254,14 +295,17 @@ class Parser {
 
 // Returns { ast, kind, canonical }. kind is the root node's kind: 'time',
 // 'duration' or 'number' (see combine). canonical is the token stream without
-// whitespace, used to seed the RNG so that "10 ~ 20" and "10~20" give
-// identical results.
+// whitespace or labels, used to seed the RNG so that "10 ~ 20", "10~20" and
+// "10~20 "a label"" give identical results.
 export function parse(src) {
     const p = new Parser(src);
     if (p.tokens.length === 0) throw new ParseError('Empty expression', 0);
     const ast = p.expr();
     if (p.peek()) p.fail(`Unexpected ${p.describeNext()}`);
-    const canonical = p.tokens.map((t) => t.text.toLowerCase().replace(/\s+/g, '')).join('');
+    const canonical = p.tokens
+        .filter((t) => t.type !== 'label')
+        .map((t) => t.text.toLowerCase().replace(/\s+/g, ''))
+        .join('');
     return { ast, kind: ast.kind, canonical };
 }
 

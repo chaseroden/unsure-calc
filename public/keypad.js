@@ -64,6 +64,12 @@ const BINARY_OPS = ['+', '-', '*', '/', '^'];
 
 // The text just left of the caret ends a value: a digit, a unit, a ')'.
 const endsOperand = (s) => /[\d.hm)]$/i.test(s);
+const hasOpenLabel = (s) => (s.match(/"/g)?.length ?? 0) % 2 === 1;
+const endsLabel = (s) => {
+    if (!s.endsWith('"') || hasOpenLabel(s)) return false;
+    const openingQuote = s.lastIndexOf('"', s.length - 2);
+    return openingQuote !== -1 && endsOperand(s.slice(0, openingQuote).trimEnd());
+};
 
 function insert(state, str, before = state.text.slice(0, state.start)) {
     const text = before + str + state.text.slice(state.end);
@@ -76,6 +82,10 @@ export function applyKey(state, key, { h12 = false, now = new Date() } = {}) {
     const trimmed = before.trimEnd();
     const collapsed = state.start === state.end;
 
+    if (hasOpenLabel(before) && (DIST_OPS.includes(key) || key === '|' || BINARY_OPS.includes(key) || key === 'ampm')) {
+        return null;
+    }
+
     if (DIST_OPS.includes(key)) {
         // Right after another distribution operator, swap it: one tap changes shape.
         const m = /(~~|<~|~>|~)\s*$/.exec(before);
@@ -85,14 +95,17 @@ export function applyKey(state, key, { h12 = false, now = new Date() } = {}) {
     }
 
     if (key === '|') {
-        if (!endsOperand(trimmed)) return null;
+        if (!endsOperand(trimmed) && !endsLabel(trimmed)) return null;
         return insert(state, '|', trimmed);
     }
 
     if (BINARY_OPS.includes(key)) {
-        if (endsOperand(trimmed)) return insert(state, ` ${key} `, trimmed);
+        if (endsOperand(trimmed) || endsLabel(trimmed)) return insert(state, ` ${key} `, trimmed);
         // A minus with no value before it is a sign: "-5~5", "10 * -2".
-        if (key === '-') return /-$/.test(trimmed) ? null : insert(state, '-');
+        if (key === '-') {
+            if (trimmed.endsWith('"') || /-$/.test(trimmed)) return null;
+            return insert(state, '-');
+        }
         // Another operator right after one replaces it.
         if (BINARY_OPS.includes(trimmed.at(-1))) {
             return insert(state, ` ${key} `, trimmed.slice(0, -1).trimEnd());

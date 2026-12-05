@@ -14,10 +14,11 @@ export class EvalError extends Error {
 // Returns, for a constant expression:
 //   { kind, constant: true, value, ast }
 // and otherwise:
-//   { kind, constant: false, n, mean, median, std, min, max, percentiles,
-//     pathMedians, sorted, ast }
+//   { kind, constant: false, n, mean, median, std, min, max,
+//     percentiles, pathMedians, sorted, ast }
 // kind is 'time' | 'duration' | 'number' (see parse). sorted holds every
-// sample in ascending order; pathMedians is null unless the expression has '|'.
+// sample in ascending order. pathMedians is null unless the expression has '|',
+// and its entries carry a path label when any branch has one.
 export function evaluate(expr, { samples = 100_000, seed = null } = {}) {
     const { ast, kind, canonical } = parse(expr);
 
@@ -38,7 +39,7 @@ export function evaluate(expr, { samples = 100_000, seed = null } = {}) {
         kind,
         constant: false,
         ...summarize(sorted),
-        pathMedians: drawn.pathIds ? pathMedians(drawn.samples, drawn.pathIds) : null,
+        pathMedians: drawn.pathIds ? pathMedians(drawn.samples, drawn.pathIds, drawn.pathLabels) : null,
         sorted,
         ast: repr(ast),
     };

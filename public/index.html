@@ -53,8 +53,8 @@
                 <div class="examples" data-examples>
                     <button type="button" data-expr="17:30 - 15m~30m - 5m~~10m">17:30 - 15m~30m - 5m~~10m</button>
                     <button type="button" data-expr="9:00 + 45m~~60m">9:00 + 45m~~60m</button>
-                    <button type="button" data-expr="7:15~~7:45 + 5~~15|30~~45">7:15~~7:45 + 5~~15|30~~45</button>
-                    <button type="button" data-expr="1h + 30m~45m + 10m~>25m">1h + 30m~45m + 10m~>25m</button>
+                    <button type="button" data-expr='7:15~~7:45 + 5~~15 "light traffic" | 30~~45 "heavy traffic"'>7:15~~7:45 + 5~~15 "light traffic" | 30~~45 "heavy traffic"</button>
+                    <button type="button" data-expr="1h + 30m~45m + 10m~>25m">1h + 30m~45m + 10m~&gt;25m</button>
                     <button type="button" data-expr="240 - 10~20 - 5~~10">240 - 10~20 - 5~~10</button>
                 </div>
             </div>
@@ -113,6 +113,9 @@
     <p>A time minus a time is a duration (<code>5pm - 9am</code> is 8h). A time plus or minus a duration is a time. A duration divided by a duration is a plain number (<code>2h / 30m</code> is 4). Adding two times of day, or multiplying one, is an error: for a midpoint, write <code>9am + (5pm - 9am) / 2</code>.</p>
     <p>For a span past midnight, add <code>24h</code>: <code>1am + 24h - 11pm</code> is 2h.</p>
 
+    <h3>Labels</h3>
+    <p>Put a note in double quotes before or after any number, range or bracketed group: <code>2h~5h "widget" + "tests" 1h~3h</code>. Labels do not change the result. Labels on <code>|</code> branches name the paths. Type the quotes with your keyboard.</p>
+
     <h3>Reading the result</h3>
     <p>The big number is the median: half the outcomes land on each side of it. The 90% range leaves out the most extreme 5% at each end. In the histogram each bar is one slice of outcomes; <em>above</em> and <em>below</em> hold the outer 2% at each end. Tap a bar to see its odds, and tap it again to hide them.</p>
     <p>Hold <kbd>×</kbd> for <code>^</code> (power). Hold <kbd>⌫</kbd> to clear.</p>
@@ -123,7 +126,7 @@
         <button type="button" data-expr="14:30 - 20m - 5m~10m">14:30 - 20m - 5m~10m</button>
         <button type="button" data-expr="5:30pm - 1h&lt;~2h">5:30pm - 1h&lt;~2h</button>
         <button type="button" data-expr="8:00 + 30m~&gt;60m">8:00 + 30m~&gt;60m</button>
-        <button type="button" data-expr="7:00 + 5~~10|50~~60">7:00 + 5~~10|50~~60</button>
+        <button type="button" data-expr='7:00 + 5~~10 "clear" | 50~~60 "congested"'>7:00 + 5~~10 "clear" | 50~~60 "congested"</button>
         <button type="button" data-expr="17:30 - 8:45~~9:15">17:30 - 8:45~~9:15</button>
         <button type="button" data-expr="(10~20 + 5) * 2">(10~20 + 5) * 2</button>
     </div>

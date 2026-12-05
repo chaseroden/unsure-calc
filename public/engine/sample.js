@@ -149,8 +149,11 @@ export function constantValue(ast) {
     return compile(ast, null, new Map(), [])();
 }
 
-// sample_with_paths: returns { samples, pathIds }. pathIds gives, per sample,
-// an id for the combination of branches every '|' picked (null without '|').
+// sample_with_paths: returns { samples, pathIds, pathLabels }. pathIds gives,
+// per sample, an id for the combination of branches every '|' picked (null
+// without '|'). pathLabels[id] joins the labels of that path's branches; it is
+// null when no branch has a label, and a path's entry is null if none of its
+// branches do.
 export function sample(ast, n, seed) {
     const rng = makeRng(seed);
     const mixtures = findMixtures(ast);
@@ -161,8 +164,18 @@ export function sample(ast, n, seed) {
 
     if (mixtures.length === 0) {
         for (let i = 0; i < n; i++) samples[i] = draw();
-        return { samples, pathIds: null };
+        return { samples, pathIds: null, pathLabels: null };
     }
+
+    const labeled = mixtures.some((m) => m.branches.some((b) => b.label !== undefined));
+    const labelOf = () => {
+        const parts = [];
+        choices.forEach((c, k) => {
+            const label = c >= 0 ? mixtures[k].branches[c].label : undefined;
+            if (label !== undefined) parts.push(label);
+        });
+        return parts.length ? parts.join(' · ') : null;
+    };
 
     // A path's key reads the choices as digits of a mixed-radix number (each
     // mixture contributes choice + 1, so "not reached" is 0), falling back to
@@ -183,6 +196,7 @@ export function sample(ast, n, seed) {
             : () => choices.join(',');
 
     const pathIds = new Int32Array(n);
+    const pathLabels = labeled ? [] : null;
     const ids = new Map();
     for (let i = 0; i < n; i++) {
         // Reset so nested mixtures that weren't reached this sample read -1.
@@ -193,8 +207,9 @@ export function sample(ast, n, seed) {
         if (id === undefined) {
             id = ids.size;
             ids.set(key, id);
+            if (labeled) pathLabels.push(labelOf());
         }
         pathIds[i] = id;
     }
-    return { samples, pathIds };
+    return { samples, pathIds, pathLabels };
 }

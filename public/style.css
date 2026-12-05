@@ -296,6 +296,12 @@ svg {
     font-weight: 600;
 }
 
+.paths.labeled .path {
+    display: block;
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+}
+
 /* histogram */
 
 .hist {
@@ -310,6 +316,7 @@ svg {
     align-items: center;
     gap: 10px;
     width: 100%;
+    min-width: 0;
     min-height: 24px;
     padding: 1px 6px 1px 0;
     border: 0;
@@ -337,7 +344,7 @@ svg {
 .row .fill {
     flex: none;
     height: 100%;
-    max-width: calc(100% - 4.5rem);
+    max-width: calc(100% - var(--mark-room, 4.5rem));
     border-radius: 3px;
     background: var(--bar);
 }
@@ -356,6 +363,9 @@ svg {
 }
 
 .row .mark {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 0.72rem;
     font-weight: 600;
     color: var(--accent-text);
@@ -369,6 +379,7 @@ svg {
 .row-detail {
     min-height: 2.8em;
     margin-top: 8px;
+    min-width: 0;
     font-size: 0.85rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
@@ -376,6 +387,14 @@ svg {
 
 .row-detail strong {
     color: var(--text);
+}
+
+.row-detail .full-mark {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 600;
+    color: var(--accent-text);
+    overflow-wrap: anywhere;
 }
 
 .row-detail.open {
